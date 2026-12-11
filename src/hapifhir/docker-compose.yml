@@ -1,0 +1,192 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # HAPI FHIR R4 healthcare
+    # interoperability API
+    # server, packaged
+    # unmodified from the
+    # official hapiproject/hapi
+    # Docker Hub image,
+    # version-pinned to the
+    # v9.0.0-1-tomcat tag for
+    # amd64 and arm64 (verified
+    # from the Docker Hub API),
+    # not latest. Apache-2.0
+    # licensed (see
+    # upstream-LICENSE.txt);
+    # the HAPI FHIR and FHIR
+    # names are trademarks of
+    # their owners (disclosed
+    # in all 26 languages).
+    # One container, one
+    # published port, no
+    # external database.
+    image: hapiproject/hapi:v9.0.0-1-tomcat
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # The image declares no
+    # volume. The app data
+    # folder is mounted at the
+    # image's own data
+    # directory
+    # /usr/local/tomcat/data/
+    # hapi, which holds the
+    # embedded H2 file database
+    # (database/ subfolder, see
+    # environment below; the
+    # image default is an
+    # in-memory H2 database
+    # that would lose every
+    # resource on restart) and
+    # the Lucene index folder.
+    # Privacy: the database
+    # holds every FHIR resource
+    # stored, which may include
+    # sensitive health data, so
+    # anyone who can read this
+    # folder can read it all;
+    # keep it private. Deleting
+    # the app data folder
+    # deletes all stored
+    # resources (disclosed in
+    # all 26 languages).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/usr/local/tomcat/data/hapi
+    # Web tester UI and FHIR
+    # REST API only (8080
+    # inside the container,
+    # Tomcat; FHIR base path
+    # /fhir) at <NAS>:18479.
+    # WARNING: there is NO
+    # authentication at all.
+    # Anyone who can reach this
+    # port can read, create,
+    # change and delete all
+    # FHIR resources and use
+    # the Swagger UI and the
+    # MCP endpoint, over plain
+    # unencrypted HTTP with
+    # CORS allowed from any
+    # origin. Trusted LAN only,
+    # never expose it to the
+    # internet, and do not
+    # store real patient data
+    # (see the .lang, disclosed
+    # in all 26 languages).
+    # This is the only
+    # published port.
+    ports:
+      - "18479:8080"
+    # Timezone, a loopback proxy
+    # bypass, the embedded H2
+    # database redirected from
+    # the image default
+    # in-memory database to a
+    # file in the app data
+    # folder (so resources
+    # survive restarts), and
+    # the web tester set to
+    # refuse third-party URLs
+    # (the image default
+    # fetches URLs a user
+    # enters). No credentials
+    # are set here: the H2
+    # database is a local file
+    # only reachable through
+    # this unauthenticated API,
+    # and the application
+    # itself has no login.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - no_proxy=127.0.0.1,localhost
+      - SPRING_DATASOURCE_URL=jdbc:h2:file:/usr/local/tomcat/data/hapi/database/h2
+      - HAPI_FHIR_TESTER_HOME_REFUSE_TO_FETCH_THIRD_PARTY_URLS=true
+    # user: "0:0" is DELIBERATE
+    # and only for the wrapper
+    # below: it prepares the
+    # TOS data folder (create
+    # database and lucenefiles
+    # subfolders, chown to the
+    # image user) and then
+    # drops privileges with
+    # setpriv, so Tomcat itself
+    # runs as the image's
+    # unprivileged uid/gid
+    # 65532:65532, exactly as
+    # upstream. No privileged
+    # mode, host networking or
+    # device access is needed
+    # (8080 is above the
+    # privileged port range).
+    # This root reason is
+    # disclosed in the .lang in
+    # all 26 languages and in
+    # the submission Remarks.
+    user: "0:0"
+    # Third-party connection
+    # disclosure: remote
+    # terminology services,
+    # subscriptions (resthook
+    # and email), bulk
+    # import/export and
+    # implementation-guide
+    # upload are disabled in
+    # the image default
+    # configuration, and the
+    # web tester is set above
+    # to refuse third-party
+    # URLs, so the server sends
+    # nothing off the NAS by
+    # itself. No analytics or
+    # telemetry. This is
+    # disclosed in the .lang in
+    # all 26 languages.
+    # Wrapper: prepare and
+    # chown the data folder,
+    # make Tomcat's own
+    # logs/temp/work folders
+    # writable by the image
+    # user, then run the
+    # upstream command
+    # (catalina.sh run) as
+    # uid/gid 65532:65532.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /usr/local/tomcat/data/hapi/database /usr/local/tomcat/data/hapi/lucenefiles
+        chown -R 65532:65532 /usr/local/tomcat/data/hapi
+        chown -R 65532:65532 /usr/local/tomcat/logs /usr/local/tomcat/temp /usr/local/tomcat/work /usr/local/tomcat/conf/Catalina 2>/dev/null || true
+        export HOME=/usr/local/tomcat/data/hapi
+        exec setpriv --reuid=65532 --regid=65532 --clear-groups catalina.sh run
+    # Healthcheck: the image
+    # has no curl, so the probe
+    # uses the image's own bash
+    # TCP support to HTTP-GET
+    # the Spring actuator
+    # health endpoint on
+    # 127.0.0.1:8080 and
+    # require a 200 reply:
+    # exit 0 when HAPI FHIR
+    # serves HTTP, exit 1 when
+    # nothing listens or the
+    # reply is not 200
+    # (verified live). The
+    # start period covers the
+    # measured first-start
+    # Java boot and H2 schema
+    # creation on a slow NAS
+    # disk.
+    healthcheck:
+      test: ["CMD", "/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -c 200 <&3 | grep -q ' 200 '"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+x-app-meta:
+  web:
+    port: 18479
+    protocol: http
