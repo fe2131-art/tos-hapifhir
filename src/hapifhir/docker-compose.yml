@@ -102,28 +102,18 @@ services:
       - no_proxy=127.0.0.1,localhost
       - SPRING_DATASOURCE_URL=jdbc:h2:file:/usr/local/tomcat/data/hapi/database/h2
       - HAPI_FHIR_TESTER_HOME_REFUSE_TO_FETCH_THIRD_PARTY_URLS=true
-    # user: "0:0" is DELIBERATE
-    # and only for the wrapper
-    # below: it prepares the
-    # TOS data folder (create
-    # database and lucenefiles
-    # subfolders, chown to the
-    # image user) and then
-    # drops privileges with
-    # setpriv, so Tomcat itself
-    # runs as the image's
-    # unprivileged uid/gid
-    # 65532:65532, exactly as
-    # upstream. No privileged
-    # mode, host networking or
-    # device access is needed
-    # (8080 is above the
-    # privileged port range).
-    # This root reason is
-    # disclosed in the .lang in
-    # all 26 languages and in
-    # the submission Remarks.
-    user: "0:0"
+    # V1 remediation 2026-12-15 (campaign batch B4): runs as
+    # uid/gid 65532:65532, the image's own unprivileged user
+    # (Docker Hub image config, amd64, verified 2026-12-15).
+    # The TOS installer chowns the TOS data folder
+    # (/usr/local/tomcat/data/hapi) to this UID, so the
+    # wrapper no longer needs root to prepare it or chown it;
+    # the setpriv drop is removed and catalina.sh is execed
+    # directly as this user. (Assumption to confirm at launch
+    # verification: the image ships its Tomcat logs/temp/work
+    # directories already owned by 65532, as its default USER
+    # requires.)
+    user: "65532:65532"
     # Third-party connection
     # disclosure: remote
     # terminology services,
@@ -157,10 +147,8 @@ services:
       - |
         set -e
         mkdir -p /usr/local/tomcat/data/hapi/database /usr/local/tomcat/data/hapi/lucenefiles
-        chown -R 65532:65532 /usr/local/tomcat/data/hapi
-        chown -R 65532:65532 /usr/local/tomcat/logs /usr/local/tomcat/temp /usr/local/tomcat/work /usr/local/tomcat/conf/Catalina 2>/dev/null || true
         export HOME=/usr/local/tomcat/data/hapi
-        exec setpriv --reuid=65532 --regid=65532 --clear-groups catalina.sh run
+        exec catalina.sh run
     # Healthcheck: the image
     # has no curl, so the probe
     # uses the image's own bash
